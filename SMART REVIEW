@@ -1,0 +1,205 @@
+import tkinter as tk
+from tkinter import filedialog, messagebox
+
+class SmartReview:
+    # ---------- Initialization: create main window widgets ----------
+    def __init__(self, root):
+        self.root = root
+        self.reviewers = {}  # maps subject -> file path
+
+        root.title("SmartReview")
+        root.geometry("700x750")
+        root.config(bg="#FFD3D5")
+
+        # Larger font settings
+        self.label_font = ("Arial", 16, "bold")
+        self.entry_font = ("Arial", 15)
+        self.button_font = ("Arial", 14)
+        self.listbox_font = ("Arial", 14)
+
+        # Subject label and entry
+        self.create_label("SUBJECT:")
+        self.subject_entry = self.create_entry()
+
+        # Buttons for browsing and saving
+        self.create_button("Browse File", self.browse_file, "#EB7F95")
+        self.create_button("Save Reviewer", self.save_reviewer, "#EB7F95")
+
+        # Label and listbox for available reviewers
+        self.create_label("AVAILABLE REVIEWERS:")
+        
+        self.listbox = tk.Listbox(
+            root, width=35, height=6, font=self.listbox_font
+        )
+        self.listbox.pack(pady=5)
+
+        # Frame for open and quiz buttons
+        buttons_frame = tk.Frame(root, bg="#FFD3D5")
+        buttons_frame.pack(pady=10)
+
+        self.create_button("Open Reviewer", self.open_reviewer, "#EB7F95", buttons_frame, "left")
+        self.create_button("Take Quiz", self.start_quiz, "#EB7F95", buttons_frame, "left")
+
+    # ---------- Small helper: create a label ----------
+    def create_label(self, text):
+        tk.Label(
+            self.root,
+            text=text,
+            bg="#FFD3D5",
+            font=self.label_font
+        ).pack(pady=5)
+
+    # ---------- Small helper: create an entry widget ----------
+    def create_entry(self):
+        entry = tk.Entry(
+            self.root,
+            width=30,
+            font=self.entry_font
+        )
+        entry.pack(pady=3)
+        return entry
+
+    # ---------- Small helper: create a button ----------
+    def create_button(self, text, command, color, parent=None, side=None):
+        parent_widget = parent or self.root
+        button = tk.Button(
+            parent_widget,
+            text=text,
+            bg=color,
+            font=self.button_font,
+            padx=10,
+            pady=5,
+            command=command
+        )
+        if side:
+            button.pack(side=side, padx=8)
+        else:
+            button.pack(pady=5)
+
+    # ---------- Browse file ----------
+    def browse_file(self):
+        selected = filedialog.askopenfilename(filetypes=[("Text files", "*.txt")])
+        if selected:
+            self.current_path = selected
+            messagebox.showinfo("Selected", selected)
+
+    # ---------- Save reviewer ----------
+    def save_reviewer(self):
+        subject = self.subject_entry.get().strip()
+        if not subject or not hasattr(self, "current_path"):
+            messagebox.showerror("Error", "Enter subject and browse file first.")
+            return
+        self.reviewers[subject] = self.current_path
+        self.listbox.insert(tk.END, subject)
+        messagebox.showinfo("Saved", "Reviewer saved!")
+
+    # ---------- Open reviewer ----------
+    def open_reviewer(self):
+        try:
+            index = self.listbox.curselection()[0]
+            subject = self.listbox.get(index)
+            path = self.reviewers[subject]
+        except:
+            messagebox.showerror("Error", "Select a reviewer first.")
+            return
+
+        win = tk.Toplevel(self.root)
+        win.title("Reviewer")
+        text_widget = tk.Text(win, wrap="word", width=60, height=20, font=("Arial", 13))
+        text_widget.pack()
+
+        try:
+            with open(path, encoding="utf-8") as f:
+                content = f.read()
+        except Exception as e:
+            messagebox.showerror("Error", f"Unable to open file.\n{e}")
+            win.destroy()
+            return
+
+        text_widget.insert("1.0", content)
+        text_widget.config(state="disabled")
+
+    # ---------- Start quiz ----------
+    def start_quiz(self):
+        try:
+            index = self.listbox.curselection()[0]
+            subject = self.listbox.get(index)
+            path = self.reviewers[subject]
+        except:
+            messagebox.showerror("Error", "Select a reviewer first.")
+            return
+
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.readlines()
+        except Exception as e:
+            messagebox.showerror("Error", f"Could not open file.\n{e}")
+            return
+
+        qa_pairs = []
+        for line in lines[:20]:
+            if "|" in line:
+                q, a = line.strip().split("|")
+                qa_pairs.append((q.strip(), a.strip()))
+
+        if not qa_pairs:
+            messagebox.showerror("Error", "No valid questions in this file.")
+            return
+
+        self.user_answers = []
+        self.qa_pairs = qa_pairs
+        self.current_index = 0
+        self.ask_question()
+
+    # ---------- Ask one question ----------
+    def ask_question(self):
+        if self.current_index < len(self.qa_pairs):
+            question_text, _ = self.qa_pairs[self.current_index]
+
+            win = tk.Toplevel(self.root)
+            win.title(f"Q{self.current_index + 1}")
+
+            tk.Label(win, text=question_text, wraplength=400, font=("Arial", 14)).pack(pady=5)
+
+            answer_entry = tk.Entry(win, width=40, font=("Arial", 14))
+            answer_entry.pack(pady=3)
+
+            tk.Button(
+                win, text="Next", font=("Arial", 13),
+                command=lambda: [self.user_answers.append(answer_entry.get()), win.destroy(), self.next_question()]
+            ).pack(pady=5)
+
+        else:
+            self.show_results()
+
+    # ---------- Next question ----------
+    def next_question(self):
+        self.current_index += 1
+        self.ask_question()
+
+    # ---------- Show results ----------
+    def show_results(self):
+        score = 0
+        for user_ans, (q, correct_ans) in zip(self.user_answers, self.qa_pairs):
+            if user_ans.strip().lower() == correct_ans.strip().lower():
+                score += 1
+
+        output = "Quiz Finished!\n\n"
+        for i, (q, ans) in enumerate(self.qa_pairs):
+            ua = self.user_answers[i]
+            output += f"{i+1}. {q}\n   Your answer: {ua}\n   Correct answer: {ans}\n\n"
+
+        output += f"\nFINAL SCORE: {score}/{len(self.qa_pairs)}"
+
+        win = tk.Toplevel(self.root)
+        win.title("Results")
+        text_widget = tk.Text(win, wrap="word", width=60, height=25, font=("Arial", 13))
+        text_widget.pack()
+        text_widget.insert("1.0", output)
+        text_widget.config(state="disabled")
+
+# ---------- Run the application ----------
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = SmartReview(root)
+    root.mainloop()
